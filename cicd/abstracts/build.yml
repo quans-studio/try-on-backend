@@ -1,0 +1,30 @@
+.branch_build_image:
+  stage: build
+  image: docker:24.0
+  services:
+    - docker:24.0-dind
+
+  variables:
+    DOCKER_DRIVER: overlay2
+    DOCKER_TLS_CERTDIR: ""
+    DOCKER_BUILDKIT: "1"
+
+  before_script:
+    # Install docker-compose
+    - sudo apt-get update -y
+    - sudo apt-get install -y docker-compose
+    # Log in to GitLab Container Registry
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+
+  script:
+    - sudo bash -c "echo \"$DOTENV\" > .env"
+    # Build image with cache
+    - docker compose -f docker-compose.deploy.yml build --build-arg BUILDKIT_INLINE_CACHE=1
+    # Push built image
+    - docker compose -f docker-compose.deploy.yml push
+
+  cache:
+    key: ${CI_COMMIT_REF_SLUG}
+    paths:
+      - vendor/
+      - node_modules/

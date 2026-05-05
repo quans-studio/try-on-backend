@@ -1,0 +1,105 @@
+# This docker-compose is intended for deployment on sites
+
+services:
+    # TRAEFIK
+    traefik:
+        image: traefik:v2.10
+        restart: on-failure
+        ports:
+            - "${DEPLOYMENT_PROXY_PORT:-8000}:80"
+            - "${FORWARD_PGSQL_PORT:-5432}:5432"
+        volumes:
+            - "./deploy/publish/traefik:/etc/traefik"
+            - "/var/run/docker.sock:/var/run/docker.sock:ro"
+        networks:
+            - main
+
+    # FPM
+    fpm:
+        build:
+            context: .
+            dockerfile: "deploy/build/fpm/Dockerfile"
+            target: "local"
+        image: "fpm:${APP_ENV:-development}"
+        restart: on-failure
+        depends_on:
+            pgsql:
+                condition: service_healthy
+        volumes:
+            - "./deploy/build/fpm/docker-entrypoint.d/:/docker-entrypoint.d/" # For custom init scripts
+            - "./:/var/www"
+        networks:
+            - main
+        environment:
+            PHP_IDE_CONFIG: serverName=try-on-backend--local
+
+    # PGSQL
+    pgsql:
+        image: postgres:17.5
+        restart: on-failure
+        volumes:
+            - "pgsql:/var/lib/postgresql/data"
+            - "./deploy/publish/pgsql/create-testing-database.sql:/docker-entrypoint-initdb.d/10-create-testing-database.sql"
+        environment:
+            - POSTGRES_USER=${DB_USERNAME}
+            - POSTGRES_PASSWORD=${DB_PASSWORD}
+            - POSTGRES_DB=${DB_DATABASE}
+        healthcheck:
+            test:
+                ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+            interval: 10s
+            retries: 5
+            start_period: 30s
+            timeout: 10s
+        networks:
+            - main
+
+    # REDIS
+    redis:
+        image: "redis:8-alpine"
+        restart: on-failure
+        command:
+            ["redis-server", "--appendonly", "yes", "--replica-read-only", "no"]
+        volumes:
+            - "redis-data:/data"
+        networks:
+            - main
+
+    # QUEUE (Horizon)
+    queue:
+        image: "fpm:${APP_ENV:-development}"
+        restart: always
+        depends_on:
+            - fpm
+            - redis
+        volumes_from:
+            - fpm
+        entrypoint: []
+        command: ["bash", "-c", "php artisan horizon"]
+        networks:
+            - main
+
+    # SCHEDULE
+    schedule:
+        image: "fpm:${APP_ENV:-development}"
+        restart: on-failure
+        depends_on:
+            - fpm
+            - redis
+        volumes_from:
+            - fpm
+        entrypoint: ["php", "artisan", "schedule:work"]
+        networks:
+            - main
+
+networks:
+    main:
+        driver: bridge
+
+volumes:
+    pgsql:
+        driver: local
+    storage:
+        driver: local
+    redis-data:
+        driver: local

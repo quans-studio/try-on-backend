@@ -1,0 +1,28 @@
+stages:
+  - build
+  - deploy
+
+# Include local build and deploy templates
+include:
+  - local: "cicd/abstracts/build.yml"
+  - local: "cicd/abstracts/deploy.yml"
+
+# PROD JOBS
+prod_build_image:
+  tags:
+    - try-on-backend-prod
+  environment:
+    name: "prod"
+  extends: .branch_build_image
+  only:
+    - prod
+
+prod_stay_actual:
+  tags:
+    - try-on-backend-prod
+  extends: .branch_stay_actual
+  environment:
+    name: "prod"
+  variables:
+    BRANCH_NAME: "prod"
+    CICD_DIR: "/var/www/html/api.tryon.plugsy.ru"

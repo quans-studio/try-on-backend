@@ -1,0 +1,32 @@
+.branch_stay_actual:
+  stage: deploy
+  tags:
+    - co-finly-prod
+  script:
+    # 1. Prepare directories
+    - sudo mkdir -p $CICD_DIR/builds/$BRANCH_NAME
+    - sudo chown -R www-data:www-data $CICD_DIR
+    - sudo chmod -R 775 $CICD_DIR
+
+    # 2. Log in to GitLab Registry
+    - echo "${CI_REGISTRY_PASSWORD}" | sudo docker login "${CI_REGISTRY}" -u "${CI_REGISTRY_USER}" --password-stdin
+
+    # 3. Copy env and docker-compose
+    - sudo bash -c "echo \"$DOTENV\" > .env"
+    - sudo bash -c "echo \"$DOTENV\" > $CICD_DIR/builds/$BRANCH_NAME/.env"
+    - sudo cp docker-compose.deploy.yml $CICD_DIR/builds/$BRANCH_NAME/docker-compose.yml
+
+    # 4. Pull latest images
+    - sudo docker compose -f docker-compose.deploy.yml pull -q
+
+    # 5. Copy deploy/publish directory
+    - sudo mkdir -p $CICD_DIR/builds/$BRANCH_NAME/deploy
+    - sudo cp -r deploy/publish $CICD_DIR/builds/$BRANCH_NAME/deploy
+
+    # 6. Start containers
+    - sudo docker compose -f $CICD_DIR/builds/$BRANCH_NAME/docker-compose.yml up -d --no-build --remove-orphans
+
+  after_script:
+    # Clean old images
+    - sudo docker image prune -f
+    - sudo docker logout "${CI_REGISTRY}"
